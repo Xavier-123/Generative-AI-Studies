@@ -88,7 +88,7 @@ python scripts/dump_reference.py --model-dir reference/model
 python scripts/compare.py --model-dir reference/model --golden reference/golden_fp32.pt
 
 # 推理 demo
-python scripts/demo.py --model-dir reference/model --mode text --prompt "Hello, Qwen3.5!"
+python scripts/1. 基础使用：分析一个 PyTorch 模型.py --model-dir reference/model --mode text --prompt "Hello, Qwen3.5!"
 ```
 
 ## 关键配置（Qwen3.5-0.8B）
