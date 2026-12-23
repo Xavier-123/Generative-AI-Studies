@@ -1,14 +1,17 @@
-# 底座学习计划
+# 底座与算子学习路线（方案 C）
 
 > 目标：把「给一个 workload，算出瓶颈在哪、把它改快、拿数据证明」这件事练成本能。
 > 前 4 周补底座与硬技能（其中插入一个 CUDA 算子专题周），后 4 周进入系统层。第 8 周收口成一个能用数据说话的小项目。
 > 节奏假设：每周 10-12 小时（工作日 1h + 周末 4-5h）。时间紧可以拉长到 12 周，不要压缩内容。
 > 编号约定：插入周记作「第 2.5 周」，其余周编号保持不变（第 3-8 周内容与原计划一致），实际日历周数 = 9。
 >
-> **三个专项（2026-12-18 新增，独立于 9 周主线）**：主线走完后按需挑一个做，都不是主线的前置。
-> - 专项 A · vLLM 适配 Yuan2.0-2B（见文末）—— 价值最高，但有硬阻碍，做之前先读「阻碍」一节
-> - 专项 B · FlashAttention 源码级优化（见文末）—— 在你的 sm_120 上可行，且官方有 sm120 专用 kernel
-> - 专项 C · CUDA kernel 级优化实战（见文末）—— 纯写 kernel，不依赖任何外部库，环境风险最低，最容易出干净的加速比数字
+> **四个专项（2026-12-22 更新，独立于 9 周主线）**：主线走完后按需挑着做，都不是主线的前置。
+> - 专项 A · vLLM 适配 Yuan2.0-2B —— 价值最高，但有硬阻碍，做之前先读「阻碍」一节
+> - 专项 B · FlashAttention 源码级优化 —— 在你的 sm_120 上可行，且官方有 sm120 专用 kernel
+> - 专项 C · CUDA kernel 级优化实战 —— 纯写 kernel，环境风险最低，目标定为「能写能调优」
+> - 专项 D · Triton 算子开发 —— **本次新增**，从零到能写融合算子；和第 8 周选题 3 直接连通
+>
+> **C 和 D 怎么选**：两条都是算子线，深度不同。C 是「手写 CUDA，掌控到指令级」，D 是「用 Python 写 kernel，产出快、和 PyTorch 生态无缝衔接」。**如果你想快速拿到能写进简历的算子成果，先做 D；如果你想真的懂 GPU 到底怎么跑，才做 C。** 详见文末「四个专项怎么排」。
 
 ---
 
@@ -22,7 +25,7 @@
 | C++ 编译器 | MSVC 14.51（VS 18 Community），`vcvars64.bat` 在 `VC\Auxiliary\Build\` |
 | Python 环境 | `swift`（torch 2.13.0+cu132，CUDA 可用）✅ / `llm`（2.11.0+cu128）✅ |
 | 禁用环境 | `triton`（CPU 版 torch，跑不了 GPU）❌ 注意：这是 conda **环境名**，和 Triton 算子库无关，别搞混 |
-| Triton 算子库 | `swift` 环境**未安装**（已核实 `ModuleNotFoundError`）。官方 Triton 不发 Windows wheel，需装社区 fork `triton-windows`（PyPI 最新 3.9.0.post30）。它明确支持 Consumer Blackwell sm_120，要求 Triton ≥3.3 + PyTorch ≥2.7 + CUDA ≥12.8 —— swift 是 torch 2.13+cu132，条件满足 ✅ |
+| Triton 算子库 | `swift` 环境**未安装**（2026-12-22 复核仍为 `ModuleNotFoundError`）。官方 Triton 不发 Windows wheel，需装 `triton-windows`（仓库已迁到 `triton-lang/triton-windows`，PyPI 包名不变）。**版本必须精确配对**：torch 2.13 → **Triton 3.7**（官方兼容表：2.10/2.11→3.6，2.12/2.13→3.7，2.14→3.8，2.15→3.9；torch 2.13 release notes 里 pin 的就是 3.7.1）。Blackwell sm_120 要求 Triton ≥3.3 + PyTorch ≥2.7 + CUDA ≥12.8 —— 全部满足 ✅ |
 | Profiling | Nsight Compute 2026.1、Nsight Systems 2024.6.2 / 2025.6.3 已装，nsys 未进 PATH |
 | 不可用 | MinGW/g++ 无；WSL 被本机安全策略拉黑（不影响，MSVC + nvcc 足够） |
 | Docker | 已装 Docker 29.10.1，但**守护进程当前未运行**（`dockerDesktopLinuxEngine` 管道连不上）；WSL 又被拉黑，所以「用容器绕开 Windows 限制」这条路暂时是断的 |
@@ -34,8 +37,31 @@
 2. 跑通一次 MSVC 编译：开 `x64 Native Tools Command Prompt for VS`，`cl /EHsc hello.cpp`
 3. 跑通一次 nvcc 编译：`nvcc -o vecadd vecadd.cu`（vector add 即可，只为验证工具链）
 4. 把 nsys 加进 PATH（`C:\Program Files\NVIDIA Corporation\Nsight Systems 2025.6.3\`）
-5. 新建目录约定：`ai-infra/plan-c/wN-<主题>/`，每周一个子目录，代码和笔记都放里面；插入周用 `w2.5-cuda-kernels/`
-6. 往 `swift` 装 Triton：`conda run -n swift pip install triton-windows`，装完跑一次最简单的 `triton.jit` vector add 验证能编译能执行（不要等到第 8 周才发现装不上）
+5. 新建目录约定：`ai-infra/plan-c/wN-<主题>/`，每周一个子目录，代码和笔记都放里面；插入周用 `w2.5-cuda-kernels/`；专项 D 用 `plan-c/d-triton/`
+6. 往 `swift` 装 Triton（**版本别装错，装错会 ABI 不匹配报 undefined symbol**）：
+   ```bash
+   conda run -n swift pip uninstall -y triton
+   conda run -n swift pip install "triton-windows>=3.7,<3.8"
+   ```
+   装完必须立刻验证，别等到专项 D 才发现装不上：
+   ```bash
+   conda run -n swift python -c "import torch,triton;print(torch.__version__,triton.__version__)"
+   conda run -n swift python -c "import triton,torch,triton.language as tl
+   @triton.jit
+   def add_k(x_ptr,y_ptr,o_ptr,n,BLOCK:tl.constexpr):
+       pid=tl.program_id(0); offs=pid*BLOCK+tl.arange(0,BLOCK); m=offs<n
+       tl.store(o_ptr+offs,tl.load(x_ptr+offs,mask=m)+tl.load(y_ptr+offs,mask=m),mask=m)
+   x=torch.randn(4096,device='cuda');y=torch.randn(4096,device='cuda');o=torch.empty_like(x)
+   add_k[(4,)](x,y,o,4096,BLOCK=1024)
+   print('triton ok', torch.allclose(o,x+y))"
+   ```
+   **Windows 上 Triton 的已知坑（按踩坑概率排序）**：
+   - `ImportError: DLL load failed while importing libtriton` → vcredist 太旧，装最新 VC++ Redistributable 2015-2022，或 `conda install -c conda-forge vc14_runtime`
+   - 别把测试脚本命名成 `triton.py`，也别在当前目录建 `triton/` 文件夹 —— Python 会把它当包，报 `'triton' is not a package`
+   - `torch.compile` 报 `[WinError 206] 文件名过长` → 启用 Windows 长路径（post26 之后的 wheel 已修，但你可能装到更早的）
+   - 换过 Python / Triton / CUDA 版本后，删掉 `C:\Users\Xavier\.triton\cache\` 和 `%LOCALAPPDATA%\Temp\torchinductor_Xavier\` 再跑
+   - wheel 自带 ptxas（3.3-3.7 捆绑 CUDA 12.8 工具链，3.8-3.9 是 12.9）。**torch 2.13 的 cu13 二进制已不再自带 ptxas**，所以别指望系统 CUDA 13.2 能兜底 —— 让 wheel 用自带的工具链，**不要**用 `CUDA_PATH` 强行覆盖成 13.2
+   - `No module named 'triton.ops'` → 是别的包太旧（多半是 bitsandbytes），升级那个包，不要降 Triton
 
 ---
 
@@ -85,7 +111,7 @@
 
 ---
 
-## 第 2.5 周 · CUDA 算子专题
+## 第 3 周 · CUDA 算子专题
 
 **为什么插这一周**：原计划里 CUDA 到「跑通 vector add」就停了，后面第 3 周的 roofline 手算只能停在纸面 —— 你会算「这个 kernel 该有多少带宽」，但没见过真实数字长什么样。第 4 周的 ncu 归因也只能对着别人的 kernel 看。这一周把「写 kernel → 测 → 改快 → 再测」这个循环亲手跑三遍，让第 3、4 周有自己写的东西可以对照。
 
@@ -138,7 +164,7 @@
 
 ---
 
-## 第 3 周 · 显存与带宽手算
+## 第 4 周 · 显存与带宽手算
 
 **为什么这周最关键**：这是唯一不依赖硬件配置、在任何环境下都能练的硬技能，也是面试最常见的开场题。8GB 显存练不了 FP8/PD 分离，但手算能力不受任何限制。第 2.5 周写过的三个 kernel 现在是手算的验证靶子 —— 你算出来的理论带宽，拿 ncu 实测数字对一下，差多少、为什么差。
 
@@ -163,7 +189,7 @@
 
 ---
 
-## 第 4 周 · Nsight 性能归因
+## 第 5 周 · Nsight 性能归因
 
 **为什么放第 4 周**：前 3 周的估算需要用工具验证，这周把「估」和「测」接上。
 
@@ -187,7 +213,7 @@
 
 ---
 
-## 第 5 周 · Attention 变体与 KV Cache
+## 第 6 周 · Attention 变体与 KV Cache
 
 **要搞懂的东西**
 
@@ -206,7 +232,7 @@
 
 ---
 
-## 第 6 周 · 调度与批处理
+## 第 7 周 · 调度与批处理
 
 **要搞懂的东西**
 
@@ -225,7 +251,7 @@
 
 ---
 
-## 第 7 周 · 并行与通信（纸上 + 小规模实证）
+## 第 8 周 · 并行与通信（纸上 + 小规模实证）
 
 **说明**：单卡 8GB 跑不了真正的多卡并行，这周以手算建模为主，能用 `torch.distributed` 起 2 个本地进程验证通信量就够了。
 
@@ -249,7 +275,7 @@
 
 ---
 
-## 第 8 周 · 收口：一个能用数据说话的项目
+## 第 9 周 · 收口：一个能用数据说话的项目
 
 **为什么必须有这一步**：JD 里最硬的一条判据是「你把推理成本实际压降了多少」。前 7 周都是练习，这周要产出一个能写进简历的东西。
 
@@ -257,13 +283,13 @@
 
 1. **KV Cache 量化实测**：给 Qwen2.5-1.5B 试 FP8 / INT8 KV Cache，测显存占用、吞吐、困惑度三者的 tradeoff，出帕累托图
 2. **Chunked prefill 调优**：扫 chunk size，找到给定负载下 TTFT/TPOT 的最优配比，给出归因
-3. **自定义算子替换**：找一个能融合的算子序列（RMSNorm+RoPE 或 SwiGLU），用 Triton 写融合版，测加速比 —— 第 2.5 周已经把「写 kernel → 测 → 改快」这套动作练过一遍，这里只是换成 Triton 语法，选题 3 的上手成本比原计划低很多（前提：第 0 天已装好 `triton-windows`）
+3. **自定义算子替换**：找一个能融合的算子序列（RMSNorm+RoPE 或 SwiGLU），用 Triton 写融合版，测加速比 —— 第 2.5 周已经把「写 kernel → 测 → 改快」这套动作练过一遍，这里只是换成 Triton 语法。**前提：第 0 天已装好 Triton 3.7（注意版本配对，别装 3.9）**。如果专项 D 已经做完，这个选题基本是白送 —— 换个算子练手即可。
 
 **交付物**
 
 - 一个可复现的脚本（固定随机种子、写清环境版本）
 - 一份归因报告：瓶颈是什么、证据（nsys/ncu 截图或数字）、改动前后对比、为什么有效
-- 一句话简历版：「在 X 模型上做 Y 优化，吞吐提升 Z%，显存下降 W%，瓶颈定位到某某 kernel」
+- 「在 X 模型上做 Y 优化，吞吐提升 Z%，显存下降 W%，瓶颈定位到某某 kernel」
 
 **验收标准**：报告里的每个数字都能用脚本重跑出来。
 
@@ -282,7 +308,7 @@
 
 **两个专项的取舍**：如果主线走完只剩有限时间，**优先专项 B（FlashAttention）** —— 它在你机器上确定可行、交付物明确（加速比 + ncu 归因），和第 2.5 周、第 3、4 周的技能直接连得上。专项 A（Yuan）的价值更高（LFA 状态设计是稀缺经验），但环境风险大得多，可能卡在 vLLM Windows 编译上好几天都出不来成果。
 
-> 注：新增专项 C（CUDA kernel 级优化）后，取舍建议已更新 —— 见文末「三个专项怎么排」的对比表。**如果三个里只做一个，我倾向 C**：环境风险最低（nvcc + MSVC 已确认可用）、和主线衔接最紧、2-3 周内确定能拿到干净数字。
+> 注：**2026-12-22 更新** —— 新增专项 D（Triton）后，取舍建议已改。**只做一个的话现在推荐 D 而不是 C/B**，因为 D 是读 vLLM/FA 源码的前置、产出最快、且和你 post-training 主业能接上。完整对比见文末「四个专项怎么排」。
 
 ## 关于转 A 还是 B
 
@@ -443,9 +469,22 @@
 
 # 专项 C · CUDA kernel 级优化实战
 
-> 独立于 9 周主线，也独立于专项 A/B。纯手写 kernel，不依赖 vLLM / FlashAttention / Triton 任何一个外部库。
-> 做完的标志：有一个算子从 naive 版本一路优化到接近 cuBLAS/PyTorch 水平，每一步都有可复现的加速比和 ncu 归因。
-> 预计投入：2-3 周。**这是三个专项里环境风险最低的** —— 你只需要 nvcc + MSVC，这两样已经确认能用。
+> 独立于 9 周主线，也独立于专项 A/B/D。纯手写 kernel，不依赖 vLLM / FlashAttention / Triton 任何一个外部库。
+> 做完的标志：有一个算子从 naive 版本一路优化到**接近但不必等同** cuBLAS/PyTorch 水平，每一步都有可复现的加速比和 ncu 归因。
+> 预计投入：3 周。**这是四个专项里环境风险最低的** —— 你只需要 nvcc + MSVC，这两样已经确认能用。
+
+## 深度定标：能写能调优（2026-12-22 修订）
+
+原版专项 C 是按「手写 GEMM 打到 cuBLAS 70-90%」写的，那是**算子专家**路线，投入 6-8 周，和 post-training 主业关系较远。现按「能写能调优」重新划线：
+
+| 层次 | 做什么 | 状态 |
+| --- | --- | --- |
+| L1 能写 | 独立写出 reduce / softmax / GEMM / 融合算子的 CUDA 版本，数值正确、计时正确 | **必做** |
+| L2 能调优 | 会用 ncu 定位瓶颈，会扫 tile/block/向量化参数，说清每一步为什么快 | **必做** |
+| L3 能读改 | 读得懂 CUTLASS / FlashAttention 里的 kernel，改得动 tile 配置 | 选做 |
+| L4 打极限 | 手写 PTX `mma.sync` + `cp.async` 多级流水，打到 cuBLAS 70-90% | **降级为可选**，见文末「如果你想往 L4 走」 |
+
+**判断标准**：L1+L2 做完，你就具备「给一个算子，能自己实现并调到位」的能力，这已经覆盖推理优化岗位的常见要求。L4 是给「想以此为职业方向」的人准备的，不是这份计划的目标。
 
 ## 为什么这个专项值得单独做
 
@@ -454,6 +493,7 @@
 - 第 2.5 周的验收是「跑通 + 知道快了」，这个专项的验收是「逼近库实现 + 说清每一步为什么快」
 - 这里会碰到第 2.5 周碰不到的东西：**Tensor Core（`mma.sync` / WMMA）**、**异步拷贝（`cp.async`）**、**双缓冲流水线**、**register 压力与 spill 的取舍**
 - 交付物是干净的性能数字，不受任何框架版本、编译环境牵连 —— 面试时最不容易被问倒
+- **和专项 D 的关系**：D 用 Triton 写同样的算子。C 让你知道「Triton 帮你省掉了什么」，D 让你知道「Triton 什么时候不够用」。两条线做同一个算子时对照最有价值，但**不必都做**。
 
 ## 你的硬件决定了哪些优化能用（实测数据，别照抄网上的 A100 经验）
 
@@ -471,21 +511,23 @@
 
 ## 选题（三选一，按你想要的难度挑）
 
-**C1 · 手写 GEMM 打到接近 cuBLAS（推荐）**
+**C1 · 手写 GEMM 打到接近 cuBLAS（原推荐，现降级）**
 从 naive GEMM 一路写到 Tensor Core 版本，目标是特定 shape 下达到 cuBLAS 的 70-90%。
-难度：最高。收获：Tensor Core、流水线、tile 调优全覆盖，是算子优化的标准练法。
+难度：最高（属 L4）。收获：Tensor Core、流水线、tile 调优全覆盖。**注意**：按新的深度定标，这条的「打到 70-90%」部分已降为可选，见文末「如果你想往 L4 走」。如果你选 C1，做完 v0→v3（shared/register tiling + padding + 向量化）并用 ncu 归因，就算达标，不必强上 PTX。
 
-**C2 · 融合算子（RMSNorm+RoPE 或 SwiGLU）**
+**C2 · 融合算子（RMSNorm+RoPE 或 SwiGLU）—— 现在的推荐**
 写一个融合 kernel 替代 PyTorch 的多算子序列，测端到端加速比。
-难度：中等。收获：fusion 的收益量化、memory-bound 算子的真实优化空间。**和第 8 周选题 3 高度重叠**（那里用 Triton，这里用 CUDA，可以互为对照）。
+难度：中等（属 L1+L2）。收获：fusion 的收益量化、memory-bound 算子的真实优化空间。**和专项 D 的 D3 高度重叠** —— 同一个算子用 CUDA 和 Triton 各写一遍，是这份计划里性价比最高的一次对照（能直接看出 Triton 帮你省了多少、代价是什么）。
 
 **C3 · 量化 GEMM（FP8 / INT8）**
 `cuda_fp8.h` 在你的 CUDA 13.2 里有，sm_120 也支持 FP8。写一个 FP8 GEMM，对比 BF16 版本。
 难度：中高。收获：量化 kernel 的 scale 布局、精度与速度 tradeoff。8 GB 卡上做量化有实际意义。
 
-## 动手步骤（以 C1 GEMM 为例，C2/C3 换算子即可）
+## 动手步骤（以 C2 融合算子为例，C1/C3 换算子即可）
 
-**Step 0 · 建测量脚手架（半天，最重要的一步）**
+> 标注说明：**【必做】**= L1+L2 达标线；**【L4 选做】**= 只有想往算子专家走才做。
+
+**Step 0 · 建测量脚手架（半天，最重要的一步）【必做】**
 
 先写工具再写 kernel，否则后面全是无效劳动：
 
@@ -493,9 +535,9 @@
 - `ref.cu`：CPU 参考实现或 cuBLAS 对照，用来验正确性
 - 统一的命令行：`-M -N -K -dtype`，方便扫 shape
 - 正确性检查：相对误差 < 1e-2（BF16）或 1e-5（FP32）
-- **先测出 cuBLAS 在目标 shape 上的 TFLOPs**，这是你的天花板，写下来当北极星
+- **先测出 cuBLAS / PyTorch 在目标 shape 上的性能**，这是你的天花板，写下来当北极星
 
-**Step 1 · 复现第 2.5 周的 naive → tiled 版本（2 天）**
+**Step 1 · 复现第 2.5 周的 naive → tiled 版本（2 天）【必做】**
 
 - v0 naive：每线程算一个输出元素，直接读 global
 - v1 shared tiling：分块加载 A/B 到 shared
@@ -504,46 +546,213 @@
 
 这一步是热身，把第 2.5 周的东西捡起来，同时跑通脚手架。
 
-**Step 2 · 上 Tensor Core（1 周，这是分水岭）**
+**Step 2 · 扫参 + ncu 归因（2-3 天）【必做，这是 L2 的核心】**
+
+- 扫 `tile_m` / `tile_n` / `tile_k` / `block size` 组合，出一张表
+- ncu 关键指标：`sm__throughput`、`dram__throughput`、`l1tex` 相关、achieved occupancy、`local` 流量（看有没有 spill）
+- **对账第 3 周的 roofline**：算术强度手算值 vs ncu 实测，差距从哪来
+- 特别注意 26 个 SM 的波次量化：算一下「总 block 数 ÷ 26」的余数，看是不是浪费了一整波
+- **注意 32 MB L2 的干扰**：你的 L2 比 A100 还大，中小矩阵可能整块驻留 L2，`dram__throughput` 会显得偏低（因为很多读被 L2 吃掉了）。手算 roofline 时别把 L2 带宽当成 HBM 带宽来对账，否则会得出错误结论
+
+**Step 3 · Tensor Core（1 周）【L4 选做】**
 
 - 先用 WMMA API（`nvcuda::wmma`）跑通：16×16×16 的 fragment，理解 `load_matrix_sync` / `mma_sync` / `store_matrix_sync`
 - 再换成 `mma.sync.aligned.m16n8k16` PTX 指令，手动管 fragment 布局
 - **注意**：sm_120 用的是 SM80 世代 MMA，**不要试图用 Hopper 的 `wgmma`** —— 编译直接失败
 - 对比 WMMA 版和手写 PTX 版的差距，理解为什么库实现要手写 PTX
 
-**Step 3 · 流水线与异步拷贝（1 周）**
+**Step 4 · 流水线与异步拷贝（1 周）【L4 选做】**
 
 - `cp.async`（`__pipeline_memcpy_async`）：global → shared 不经过寄存器
 - 双缓冲/多级流水：`num_stages` 怎么选（受 100 KB SMEM 硬约束）
 - 关键权衡：stage 多了 SMEM 吃紧 → occupancy 下降；stage 少了延迟藏不住。**这里没有标准答案，只能扫参数测**
 - 记得开 SMEM opt-in，否则 48 KB 就封顶了
 
-**Step 4 · 扫参 + ncu 归因（2-3 天）**
+**验收（L1+L2 达标线）**
 
-- 扫 `tile_m` / `tile_n` / `tile_k` / `num_stages` / `block size` 组合，出一张表
-- ncu 关键指标：`sm__throughput`、`dram__throughput`、`l1tex` 相关、achieved occupancy、`local` 流量（看有没有 spill）
-- **对账第 3 周的 roofline**：算术强度手算值 vs ncu 实测，差距从哪来
-- 特别注意 26 个 SM 的波次量化：算一下「总 block 数 ÷ 26」的余数，看是不是浪费了一整波
-
-**验收**
-
-- 一张优化阶梯表：v0 → v1 → ... → 最佳版，每级的 TFLOPs、相对 cuBLAS 的百分比、关键 ncu 指标变化
+- 一张优化阶梯表：v0 → v1 → ... → 最佳版，每级的性能、相对 cuBLAS/PyTorch 的百分比、关键 ncu 指标变化
 - 能说清「从 vX 到 vY 快了多少、为什么快」—— 每个加速都要有 ncu 数字支撑，不能只说「用了 shared memory」
-- 能指出最终版本的瓶颈在哪、还差 cuBLAS 多少、差距的原因（你的猜测 + 证据）
+- 能指出最终版本的瓶颈在哪、还差库实现多少、差距的原因（你的猜测 + 证据）
 - 最佳版本的 kernel 代码 + 复现命令，固定随机种子和 shape
+
+**如果你想往 L4 走**（不推荐作为默认路径，投入 6-8 周）：完成 Step 3 + Step 4，验收标准是「在某个特定 shape 下达到 cuBLAS 70%+」，并能解释你的版本和 cuBLAS 差的最后 10-30% 在哪（大概率是 epilogue 融合、split-K 策略、或者 wave quantization）。
 
 **素材**：`mma.h` 和 `cooperative_groups` 都在你的 CUDA 13.2 include 里；CUTLASS 源码可以读（**但先别用**，先手写一遍再用库对照，否则学不到东西）。CUTLASS 3.9+ 支持 SM120 blockscaled GEMM，4.5 有 SM120 FP8 grouped GEMM —— 手写完之后可以拿它当对照。
 
-## 三个专项怎么排
+# 专项 D · Triton 算子开发（本次新增）
 
-| | 专项 A（Yuan） | 专项 B（FlashAttention） | 专项 C（CUDA kernel） |
-| --- | --- | --- | --- |
-| 环境风险 | **高**（vLLM Windows 编译） | 中（FA Windows 编译，官方有 win32 分支） | **低**（nvcc + MSVC 已确认可用） |
-| 交付确定性 | 低（可能卡环境） | 中 | **高** |
-| 技能覆盖 | 框架适配、非标准状态设计 | 读/改大型 kernel 库 | **手写高性能 kernel 全套** |
-| 和主线的衔接 | 弱（依赖第 5-6 周） | 强（第 2.5/3/4 周） | **最强**（就是第 2.5 周的深化） |
-| 简历说服力 | 高（稀缺经验） | 中高 | 中高（数字干净但不够独特） |
+> 独立于 9 周主线，也独立于专项 A/B/C。
+> 做完的标志：你能用 Triton 独立写出 reduce / softmax / GEMM / 融合算子，能用 autotune 调参，能用 ncu 说清为什么快，并给出和 PyTorch 原生实现的加速比。
+> 预计投入：**3-4 周**。环境风险低（一个 pip 包），但**版本配错会卡住**，先读下面「环境」一节。
+> 深度定标：**能写能调优** —— 不要求你手写 PTX，不要求打到 cuBLAS 水平。
 
-**我的倾向**：如果三个里只做一个，选 **C**。理由是它环境风险最低、和主线衔接最紧、且能在 2-3 周内确定拿到干净的数字。专项 A 价值最高但可能卡在编译上几天出不来东西；专项 B 介于中间。
+## 为什么单独开这条线
 
-如果你想按「先易后难」排：**C → B → A**。想按「价值最大化」排：**A → C → B**，但 A 要接受「可能只做到 Step 1 + 设计文档」的结果。
+- **Triton 是现在推理框架的事实标准之一**。vLLM、SGLang、FlashAttention 的 Python 层、torch.compile 的 Inductor 后端，底层全是 Triton kernel。你读 vLLM 源码时绕不开它 —— 而专项 A/B 都要求你读 vLLM / FA 源码，Triton 是前置技能。
+- **产出速度快**。同一个融合算子，CUDA 写 200 行 + 编译调试半天，Triton 写 40 行 + autotune 自动扫参。对你这种「想快速拿到能写进简历的成果」的场景，Triton 的投入产出比明显更高。
+- **和 post-training 主业能接上**。RL 训练里的 fused loss、logprob 计算、采样后处理，用 Triton 写融合 kernel 是常见操作，不是纯推理的专利。
+- **和第 8 周选题 3 直接连通**。如果第 8 周选「自定义算子替换」，Triton 是唯一选项 —— 主线里这一条本来就该走专项 D。
+
+## 环境（先解决，不然第一步就卡）
+
+已核实的事实（2026-12-22）：
+
+| 项 | 实际情况 |
+| --- | --- |
+| 当前状态 | `swift` 环境**没装 Triton**（`ModuleNotFoundError`） |
+| 安装包 | `triton-windows`（官方 Triton 不发 Windows wheel）。仓库已从 `woct0rdho/triton-windows` 迁到 **`triton-lang/triton-windows`**，PyPI 包名不变，`pip install triton-windows` 照旧可用 |
+| **版本配对（关键）** | torch **2.13 → Triton 3.7**。完整表：2.10/2.11→3.6，2.12/2.13→3.7，2.14→3.8，2.15→3.9。torch 2.13 release notes 里 Triton pin 的就是 **3.7.1**。**装最新 3.9 会 ABI 不匹配**，报 undefined symbol 或 import 失败 |
+| Blackwell sm_120 | 要求 Triton ≥3.3 + PyTorch ≥2.7 + CUDA ≥12.8 —— 全部满足 ✅ |
+| ptxas | wheel 自带（3.3-3.7 捆绑 CUDA 12.8 工具链）。**torch 2.13 的 cu13 二进制已不再自带 ptxas**，所以别用 `CUDA_PATH` 强行指向系统 CUDA 13.2，让 wheel 用自己的 |
+| C 编译器 | wheel 自带 TinyCC（post13 起），直接调 `triton.jit` 不需要额外编译器。但 `torch.compile` 以 CPU 为目标时仍需要 MSVC |
+| Python | swift 是 **3.12.13**，wheel 有 cp312 版本 ✅ |
+
+安装命令（详见「第 0 天」第 6 条）：
+
+```bash
+conda run -n swift pip uninstall -y triton
+conda run -n swift pip install "triton-windows>=3.7,<3.8"
+```
+
+**装完立刻跑一次 vector add 验证**，不要等到 D1 才发现装不上。
+
+## 你的硬件对 Triton 意味着什么
+
+这些是实测数据，别照抄网上的 A100 调优经验：
+
+| 项 | 实测值 | 对 Triton 的影响 |
+| --- | --- | --- |
+| SM 数量 | **26** | 很少。Triton 的 grid 是按 `cdiv(M, BLOCK_M)` 自动算的，BLOCK 开太大 → grid 装不满 26 个 SM → 一整波浪费。**autotune 里必须包含小 BLOCK 配置**，别只扫大 tile |
+| 每 SM SMEM | **100 KB** | 比 A100 的 164 KB 少。`num_stages` 开大了 SMEM 直接不够用，autotune 会自己排除掉不可行配置，但你要有心理预期：能开的 stage 数比 A100 少 |
+| L2 | **32 MB** | 非常大（比 A100 40GB 版的 40 MB 只少一点）。中小矩阵可能整块驻留 L2，**小 shape 上的带宽数字会"虚高"** —— 做加速比对比时别只测小 shape，否则你会得出"Triton 比 PyTorch 快很多"的错误结论 |
+| Tensor Core | SM80 世代 `mma.sync.m16n8k16` | `tl.dot` 编译出来走的是这条，**不是 Hopper 的 WGMMA**。所以你的 GEMM 天花板是消费级 Blackwell 的水平，别拿 H100 的 TFLOPs 当目标 |
+| 支持的数据类型 | fp16 / bf16 / **fp8** / **fp4** / int8 ✅，int4 ❌ | 8 GB 卡上做 fp8 量化有实际意义，Triton 里可以直接写 `tl.float8e4nv` |
+
+## 四周安排
+
+### D1 · 编程模型（1 周）
+
+**要搞懂的东西**
+
+- Triton 的抽象层级：写的是「一个 block 干的事」，不是「一个线程干的事」—— 这是和 CUDA 最本质的区别，也是它能省掉大量样板代码的原因
+- `tl.program_id(axis)`、grid 怎么算、`BLOCK_SIZE: tl.constexpr` 为什么必须是编译期常量
+- `tl.load` / `tl.store` 的 `mask` 与 `other` 参数：为什么几乎每个 kernel 都要处理越界
+- `tl.arange(0, BLOCK)` 是向量不是循环 —— 理解「向量化思维」
+- 指针运算：`ptr + offs[:, None] * stride` 这种二维索引怎么读
+- `tl.sum` / `tl.max` / `tl.reduce`：block 内归约怎么写，和 CUDA 里 shared memory 归约的对应关系
+- **编译期 vs 运行期**：为什么改 `BLOCK` 会重新编译（JIT 缓存）、缓存目录在哪（`~/.triton/cache`）
+- 计时陷阱：JIT 编译时间不能算进 kernel 时间，第一次调用会慢几百毫秒 —— 必须 warmup
+
+**动手**
+
+1. vector add（第 0 天已验证，这里补上 mask 版本和不同 BLOCK 的对比）
+2. elementwise 融合：`x * w + b` 接 GELU，一个 kernel 干掉 PyTorch 的 3 个算子
+3. 写一个 `z = (a + b) * c` 的融合版，测它比 `torch` 链式调用快多少 —— 这是你第一个 fusion 加速比
+4. 故意写一个越界版本（不加 mask），看 Triton 报什么错
+
+**验收**：能解释「Triton 的 block 抽象和 CUDA 的 thread block 是什么关系」，能说出为什么 `BLOCK` 必须是 `constexpr`，并能独立写一个带 mask 的 elementwise kernel。
+
+**素材**：Triton 官方 tutorial 01-03（vector add / fused softmax / matrix multiplication）。**注意**：官方 tutorial 是 Linux 写的，Windows 上跑没问题，但别照抄它的 `num_warps` / `num_stages` 默认值当最优。
+
+### D2 · 归约类算子（1 周）
+
+**要搞懂的东西**
+
+- 行归约 vs 列归约的 BLOCK 划分差异
+- online softmax 的 Triton 写法：为什么在 Triton 里比 CUDA 里好写这么多（`tl.max` / `tl.sum` 天然是 block 内归约）
+- 数值稳定性：softmax 为什么要先减 max、fp16 累加为什么要升 fp32
+- `tl.dot` 的形状约束（16 的倍数）、`allow_tf32` 是什么意思
+
+**动手**
+
+1. **行 softmax**：写一个 Triton 版，和 `torch.softmax` 对比数值（相对误差 < 1e-5）和速度
+2. **RMSNorm**：这个是 LLM 里最常被融合的算子之一，写完测融合前后的 HBM 读写量变化
+3. **LayerNorm**：带 mean/variance 的完整版，注意 fp32 累加
+4. 用 `ncu` 抓 softmax kernel，看 `dram__throughput` —— softmax 是典型 memory-bound，理想情况应该接近带宽上限
+
+**验收**：能说清「softmax 从三趟到一趟省了多少次 HBM 读写」，能解释为什么 RMSNorm 适合融合而 LayerNorm 更麻烦一点。
+
+### D3 · GEMM 与融合算子（1 周，这是重点）
+
+**要搞懂的东西**
+
+- `tl.dot` 背后是什么（Tensor Core 的 MMA 指令）、什么时候用得上、什么时候退化成 FMA
+- GEMM 的 tiling 策略：`BLOCK_M / BLOCK_N / BLOCK_K` 三个旋钮各自的代价
+- `num_stages`（软件流水线深度）与 `num_warps`（每个 block 用几个 warp）的取舍
+- **`triton.autotune` 怎么用**：`@triton.autotune(configs=[...], key=['M','N','K'])`，为什么 `key` 要选对（选错了要么缓存失效要么用错配置）
+- L2 优化：`tl.load` 的 `eviction_policy` 参数、grouped ordering（`pid` 重排提升 L2 命中率）
+
+**动手**
+
+1. **Triton GEMM**：照 tutorial 写一版，加上 autotune 扫 `BLOCK_M/N/K` + `num_stages` + `num_warps`，和 `torch.matmul`（走 cuBLAS）对比。**目标定在 cuBLAS 的 70-85%，别指望超过** —— cuBLAS 在大 shape 上有手写 PTX + split-K 等一堆优化
+2. **融合算子二选一**（这个直接对应第 8 周选题 3）：
+   - **RMSNorm + RoPE 融合**：LLM 推理里最经典的融合点，把两个算子的多次 HBM 往返压成一次
+   - **SwiGLU 融合**：`gate * silu(up)` 那个双分支乘法
+3. **关键对照实验**：如果你也做了专项 C 的 C2，把同一个融合算子的 CUDA 版和 Triton 版放一起比 —— Triton 少写了多少行、性能差多少、差在哪。这是整份计划里最能体现「我真懂两边」的材料。
+
+**验收**：有一张 autotune 前后对比表，说清哪个配置在什么 shape 下最优、为什么。
+
+### D4 · autotune 扫参 + 归因 + 生态（1 周，可压缩）
+
+**要搞懂的东西**
+
+- 怎么设计 autotune 的 config 空间（别瞎扫，26 个 SM + 100 KB SMEM 已经把可行域限得很窄）
+- ncu 看 Triton kernel 和看 CUDA kernel 一样，但多一层：Triton 生成的 PTX/SASS 可以 dump 出来看（`TRITON_KERNEL_DUMP=1` / `MLIR_ENABLE_DUMP=1`），**这是理解 Triton 编译器在干什么的最佳窗口**
+- `torch.compile` 与 Triton 的关系：Inductor 就是把 `torch` 图 lower 成 Triton kernel。**读一遍 Inductor 生成的 Triton 代码**（`TORCH_LOGS=output_code`），你会看到 autotune 过的、比自己手写更规整的 kernel
+- 什么时候**不该**用 Triton：需要 warp 级精细控制（shuffle、warp specialization）、需要 PTX 级指令（`cp.async` 手动编排）、或者算子简单到 launch 开销占主导
+
+**动手**
+
+- 对 D3 的 GEMM 做一次完整扫参，出一张表：`BLOCK_M/N/K × num_stages × num_warps` → TFLOPs
+- 跑一次 `torch.compile` 编译一个简单模型，dump 出 Inductor 生成的 Triton 代码读一遍 —— 这是最省力的「看高手怎么写 Triton」的方式
+- 写一份归因笔记：你的融合算子比 PyTorch 快多少、瓶颈在哪、证据是什么
+
+**验收**
+
+- 一张完整的 autotune 结果表 + 最优配置
+- 一份归因报告：瓶颈是什么、证据（ncu 数字）、改动前后对比
+- 一句话简历版：「用 Triton 实现 X 融合算子，相比 PyTorch 原生实现吞吐提升 Y%，HBM 读写减少 Z%」
+
+## 常见坑（Windows + Triton + sm_120 专属）
+
+- **`num_stages` 开不上去**：不是 bug，是 100 KB SMEM 限制。A100 上能开 4-5，你可能只能开 2-3。autotune 会自动排除不可行配置
+- **小 shape 上 Triton 反而不快**：kernel launch 开销 + JIT 首次编译。测加速比一定要在**真实 shape**上测，并且 warmup 充分
+- **autotune 首次运行很慢**：每个 config 都要编译一次。`key` 参数别放太多维度，否则每次 shape 变都重扫
+- **`tl.dot` 要求维度是 16 的倍数**：非 16 倍数要 pad，否则编译报错或退化成慢路径
+- **fp16 累加精度不够**：归约和 dot 之后显式 `.to(tl.float32)`
+- **别在 kernel 里写 Python 分支**：`if` 只在 `constexpr` 条件下才是编译期分支，否则整个 block 走同一分支
+
+## D 做完能解锁什么
+
+- 第 8 周选题 3（自定义算子替换）从「从头学 Triton」变成「换个算子练手」
+- 读 vLLM / SGLang 的自定义算子层不再发怵（专项 A/B 的前置）
+- 具备写 fused kernel 补 post-training 训练瓶颈的能力（和你主业直接相关）
+
+
+
+## 四个专项怎么排
+
+| | 专项 A（Yuan） | 专项 B（FlashAttention） | 专项 C（CUDA kernel） | 专项 D（Triton） |
+| --- | --- | --- | --- | --- |
+| 环境风险 | **高**（vLLM Windows 编译） | 中（FA Windows 编译，官方有 win32 分支） | **低**（nvcc + MSVC 已确认可用） | **低**（一个 pip 包，但版本必须配对 3.7） |
+| 交付确定性 | 低（可能卡环境） | 中 | **高** | **高** |
+| 技能覆盖 | 框架适配、非标准状态设计 | 读/改大型 kernel 库 | 手写高性能 kernel（指令级掌控） | **Python 写 kernel，产出快、生态衔接好** |
+| 和主线的衔接 | 弱（依赖第 5-6 周） | 强（第 2.5/3/4 周） | 强（就是第 2.5 周的深化） | **强**（第 8 周选题 3 + 专项 A/B 的前置） |
+| 简历说服力 | 高（稀缺经验） | 中高 | 中高（数字干净但不够独特） | 中高（和主流框架生态直接相关） |
+| 投入 | 2-3 周 | 2 周 | 3 周（L1+L2）/ 6-8 周（L4） | 3-4 周 |
+
+**我的倾向（2026-12-22 更新，和之前不同）**：如果只做一个，**先做 D**。
+
+理由：
+
+1. **D 是 A 和 B 的前置**。读 vLLM / FlashAttention 源码绕不开 Triton，先做 D 再做 A/B 会顺很多。反过来先做 C，对 A/B 的帮助不如 D 直接。
+2. **D 的产出最快**。3-4 周能确定拿到融合算子的加速比数字，而 C 的 L1+L2 至少 3 周、L4 要 6-8 周。
+3. **D 和你 post-training 主业能接上**。RL 训练里的 fused loss、logprob 计算用 Triton 写是常规操作，C 的手写 CUDA 在训练场景里反而用得少。
+4. **D 覆盖第 8 周选题 3**。做完 D，主线收口项目的算子方向就白送了。
+
+**如果按「先易后难」排**：**D → C → B → A**（D 和 C 都低风险，D 产出更快所以在前）。
+**如果按「价值最大化」排**：**A → D → C → B**，但 A 要接受「可能只做到 Step 1 + 设计文档」的结果。
+**如果时间只够一个**：**D**。如果你确定要走算子专家路线、享受抠硬件细节：换成 C，但请按新的 L1+L2 深度线走，别一上来就冲 L4。
+
+**C 和 D 都做的情况**（推荐给时间充裕的情况，总共 6-7 周）：先 D 后 C。做完 D 你会知道 Triton 帮你省掉了什么，做 C 时会带着问题去学（"Triton 的 `tl.dot` 到底比我的 WMMA 慢在哪"），效率比反过来高得多。**并且在 D3 和 C2 选同一个融合算子做对照** —— 这是整份计划里性价比最高的一次实验。
+
