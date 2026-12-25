@@ -579,7 +579,7 @@
 
 **素材**：`mma.h` 和 `cooperative_groups` 都在你的 CUDA 13.2 include 里；CUTLASS 源码可以读（**但先别用**，先手写一遍再用库对照，否则学不到东西）。CUTLASS 3.9+ 支持 SM120 blockscaled GEMM，4.5 有 SM120 FP8 grouped GEMM —— 手写完之后可以拿它当对照。
 
-# 专项 D · Triton 算子开发（本次新增）
+# 专项 D · Triton 算子开发
 
 > 独立于 9 周主线，也独立于专项 A/B/C。
 > 做完的标志：你能用 Triton 独立写出 reduce / softmax / GEMM / 融合算子，能用 autotune 调参，能用 ncu 说清为什么快，并给出和 PyTorch 原生实现的加速比。
